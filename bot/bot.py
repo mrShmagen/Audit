@@ -8,19 +8,25 @@ from telegram.ext import Application, ContextTypes, CommandHandler, MessageHandl
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
-STORES = {"00П1":"Гурзуфская","00П2":"Киевская","00П3":"Астраханская","00ПБ":"Богдановка","00PG":"Грэс","00P5":"Заречное","00P7":"Никанорова"}
+STORES = {"TEST":"Тестовый магазин","00П1":"Гурзуфская","00П2":"Киевская","00П3":"Астраханская","00ПБ":"Богдановка","00PG":"Грэс","00P5":"Заречное","00P7":"Никанорова"}
 ALLOWED = {int(x) for x in os.environ["AUDIT_CHAT_IDS"].split(",") if x.strip()}
 MAP = {int(k):v for k,v in json.loads(os.getenv("STORE_CHAT_MAP","{}")).items()}
+THREADS = {int(k):int(v) for k,v in json.loads(os.environ["STORE_THREAD_MAP"]).items()}
 LOCK = asyncio.Lock()
 
+def allowed_topic(update):
+    msg = update.effective_message
+    chat = update.effective_chat.id
+    return chat in ALLOWED and msg.is_topic_message and msg.message_thread_id == THREADS.get(chat)
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if update.effective_chat.id not in ALLOWED: return
+    if not allowed_topic(update): return
     store = MAP.get(update.effective_chat.id)
     await update.effective_message.reply_text(f"Чат: {update.effective_chat.id}. Магазин: {STORES.get(store, 'не настроен')}. Отправьте фотографии после привязки.")
 
 async def upload(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat = update.effective_chat.id
-    if chat not in ALLOWED: return
+    if not allowed_topic(update): return
     msg = update.effective_message
     store = MAP.get(chat)
     if store not in STORES:
@@ -54,11 +60,11 @@ async def upload(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await msg.reply_text("Не удалось сохранить фото. Отправьте его повторно или сообщите администратору.")
 
 def main():
-    if not ALLOWED or not MAP or any(k not in ALLOWED or v not in STORES for k,v in MAP.items()):
+    if not ALLOWED or not MAP or set(MAP) != set(THREADS) or any(v <= 1 for v in THREADS.values()) or any(k not in ALLOWED or v not in STORES for k,v in MAP.items()):
         raise RuntimeError("Настройте разрешенные чаты и магазины")
     app = Application.builder().token(os.environ["TELEGRAM_BOT_TOKEN"]).build()
     app.add_handler(CommandHandler(["start","id"],start))
     app.add_handler(MessageHandler(filters.PHOTO | filters.Document.MimeType("image/jpeg"),upload))
-    app.run_polling(allowed_updates=["message"])
+    app.run_polling(allowed_updates=["message"], drop_pending_updates=os.getenv("DROP_PENDING_UPDATES") == "1")
 
 if __name__ == "__main__": main()
