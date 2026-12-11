@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 from urllib.parse import quote
 import httpx
 from telegram import Update
-from telegram.ext import Application, ContextTypes, CommandHandler, MessageHandler, filters
+from telegram.ext import Application, ContextTypes, MessageHandler, filters
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -19,18 +19,13 @@ def allowed_topic(update):
     chat = update.effective_chat.id
     return chat in ALLOWED and msg.is_topic_message and msg.message_thread_id == THREADS.get(chat)
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not allowed_topic(update): return
-    store = MAP.get(update.effective_chat.id)
-    await update.effective_message.reply_text(f"Чат: {update.effective_chat.id}. Магазин: {STORES.get(store, 'не настроен')}. Отправьте фотографии после привязки.")
-
 async def upload(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat = update.effective_chat.id
     if not allowed_topic(update): return
     msg = update.effective_message
     store = MAP.get(chat)
     if store not in STORES:
-        await msg.reply_text("Чат не привязан к магазину. Обратитесь к администратору.")
+        logging.warning("Unmapped chat=%s", chat)
         return
     if msg.photo:
         media = msg.photo[-1]
@@ -51,19 +46,17 @@ async def upload(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 existing = await client.get(url)
                 if existing.status_code == 200 and existing.json().get("content"):
                     if base64.b64decode(existing.json()["content"]) == data:
-                        await msg.reply_text("Фото уже сохранено.")
+                        logging.info("Already saved: %s", path)
                         return
             response.raise_for_status()
-        await msg.reply_text(f"Фото сохранено: {STORES[store]}, {day}.")
+        logging.info("Saved: %s", path)
     except Exception as exc:
         logging.error("Upload failed chat=%s message=%s type=%s",chat,msg.message_id,type(exc).__name__)
-        await msg.reply_text("Не удалось сохранить фото. Отправьте его повторно или сообщите администратору.")
 
 def main():
     if not ALLOWED or not MAP or set(MAP) != set(THREADS) or any(v <= 1 for v in THREADS.values()) or any(k not in ALLOWED or v not in STORES for k,v in MAP.items()):
         raise RuntimeError("Настройте разрешенные чаты и магазины")
     app = Application.builder().token(os.environ["TELEGRAM_BOT_TOKEN"]).build()
-    app.add_handler(CommandHandler(["start","id"],start))
     app.add_handler(MessageHandler(filters.PHOTO | filters.Document.MimeType("image/jpeg"),upload))
     app.run_polling(allowed_updates=["message"], drop_pending_updates=os.getenv("DROP_PENDING_UPDATES") == "1")
 
