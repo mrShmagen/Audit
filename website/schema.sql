@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS audit_reports (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ report_key VARCHAR(100) NOT NULL UNIQUE,
+ store_code VARCHAR(16) NOT NULL,
+ audit_date DATE NOT NULL,
+ score DECIMAL(5,2) NULL,
+ photos_reviewed INT UNSIGNED NOT NULL DEFAULT 0,
+ payload LONGTEXT NOT NULL,
+ imported_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ INDEX audit_store_date (store_code,audit_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
