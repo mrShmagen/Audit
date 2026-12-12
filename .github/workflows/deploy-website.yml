@@ -1,0 +1,40 @@
+name: Deploy Audit website
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: audit-website-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload website files
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_DIRECTORY: ${{ vars.FTP_DIRECTORY }}
+        run: |
+          python3 - <<'PY'
+          import os, ftplib, ssl
+          from pathlib import Path
+          directory = os.environ.get("FTP_DIRECTORY", "")
+          if not directory or not directory.rstrip("/").endswith("/audit"):
+              raise SystemExit("Set FTP_DIRECTORY to the exact FTP path ending in /audit/")
+          with ftplib.FTP_TLS(context=ssl.create_default_context(), timeout=60) as ftp:
+              ftp.connect(os.environ["FTP_SERVER"], 21)
+              ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
+              ftp.prot_p()
+              ftp.cwd(directory)
+              for name in ("index.php", "bootstrap.php", "style.css"):
+                  with (Path("website") / name).open("rb") as f:
+                      ftp.storbinary("STOR " + name, f)
+                  print("Uploaded:", name)
+          PY
