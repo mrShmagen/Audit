@@ -28,8 +28,7 @@ jobs:
               ftp.connect(os.environ["FTP_SERVER"], 21)
               ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
               print("FTP working directory:", ftp.pwd())
-              print("Directory entries:", ftp.nlst())
-              for name in ("index.php", "bootstrap.php", "style.css"):
+              for name in ("index.php", "bootstrap.php", "style.css", "import.php"):
                   with (Path("website") / name).open("rb") as f:
                       ftp.storbinary("STOR " + name, f)
                   digest = hashlib.sha256()
