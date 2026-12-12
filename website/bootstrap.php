@@ -8,7 +8,7 @@ if (PHP_SAPI !== 'cli') {
     header('Cache-Control: no-store');
     header('Content-Type: text/html; charset=utf-8');
 }
-$configPath = getenv('PIVLAND_AUDIT_CONFIG') ?: dirname($_SERVER['DOCUMENT_ROOT'] ?? __DIR__) . '/audit-private.php';
+$configPath = getenv('PIVLAND_AUDIT_CONFIG') ?: dirname(__DIR__, 2) . '/audit-private.php';
 if (!is_file($configPath)) { http_response_code(503); exit('Audit: требуется настройка подключения к MySQL.'); }
 $config = require $configPath;
 try {
