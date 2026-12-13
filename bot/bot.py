@@ -13,6 +13,9 @@ ALLOWED = {int(x) for x in os.environ["AUDIT_CHAT_IDS"].split(",") if x.strip()}
 MAP = {int(k):v for k,v in json.loads(os.getenv("STORE_CHAT_MAP","{}")).items()}
 THREADS = {int(k):int(v) for k,v in json.loads(os.environ["STORE_THREAD_MAP"]).items()}
 LOCK = asyncio.Lock()
+PHOTO_REPO = os.getenv("AUDIT_PHOTO_REPO", "mrShmagen/AuditPhotos")
+if PHOTO_REPO not in {"mrShmagen/AuditPhotos", "mrShmagen/Audit"}:
+    raise RuntimeError("Invalid photo repository")
 
 def allowed_topic(update):
     msg = update.effective_message
@@ -38,7 +41,7 @@ async def upload(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not data.startswith(b"\xff\xd8"): raise ValueError("Ожидается JPEG")
         day = msg.date.astimezone(ZoneInfo("Europe/Moscow")).date().isoformat()
         path = f"stores/{store}/{day}/{chat}_{msg.message_id}.jpg"
-        url = "https://api.github.com/repos/mrShmagen/Audit/contents/" + quote(path, safe="/")
+        url = f"https://api.github.com/repos/{PHOTO_REPO}/contents/" + quote(path, safe="/")
         headers = {"Authorization":"Bearer "+os.environ["GITHUB_TOKEN"],"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}
         async with LOCK, httpx.AsyncClient(timeout=90, headers=headers) as client:
             response = await client.put(url,json={"message":f"Photo audit {store} {day}","content":base64.b64encode(data).decode("ascii")})
@@ -49,7 +52,7 @@ async def upload(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         logging.info("Already saved: %s", path)
                         return
             response.raise_for_status()
-        logging.info("Saved: %s", path)
+        logging.info("Saved: %s/%s", PHOTO_REPO, path)
     except Exception as exc:
         logging.error("Upload failed chat=%s message=%s type=%s",chat,msg.message_id,type(exc).__name__)
 
