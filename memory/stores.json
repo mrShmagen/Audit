@@ -90,5 +90,14 @@
             "final": "18:00"
         }
     },
-    "rules": []
+    "rules": [
+        {
+            "scope_code": "00ПБ",
+            "allowed_text": "Баклажки с водой на полу",
+            "forbidden_text": "",
+            "exceptions_text": "",
+            "examples_text": "",
+            "updated_at": "2026-12-14 01:18:50"
+        }
+    ]
 }
