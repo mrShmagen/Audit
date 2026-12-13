@@ -11,6 +11,42 @@ function github_json(string $path): array {
     if (!is_array($data)) throw new RuntimeException('Invalid GitHub response');
     return $data;
 }
+
+function sync_audit_memory(PDO $pdo, array $stores, array $config): void {
+    $token=$config['github_memory_token']??'';
+    if (!is_string($token)||$token==='') { echo "Memory sync: token not configured\n"; return; }
+    $q=$pdo->query('SELECT store_code,payload,approved,updated_at FROM audit_passports');
+    $passports=[];
+    foreach($q as $r) {
+        if (!isset($stores[$r['store_code']])) continue;
+        $p=json_decode($r['payload'],true,512,JSON_THROW_ON_ERROR);
+        $zones=[];
+        foreach(($p['zone_rows']??[]) as $z) {
+            if (!is_string($z['name']??null)||!is_int($z['count']??null)||!is_int($z['views']??null)||$z['count']<1||$z['count']>100||$z['views']<1||$z['views']>100) throw new RuntimeException('Invalid passport zone');
+            $zones[]=['name'=>$z['name'],'count'=>$z['count'],'views'=>$z['views'],'description'=>(string)($z['description']??'')];
+        }
+        $passports[$r['store_code']]=['approved'=>(bool)$r['approved'],'updated_at'=>$r['updated_at'],'zone_rows'=>$zones,'reminder'=>$p['reminder']??null,'initial'=>$p['initial']??null,'final'=>$p['final']??null];
+    }
+    $rules=$pdo->query('SELECT scope_code,allowed_text,forbidden_text,exceptions_text,examples_text,updated_at FROM audit_rules ORDER BY scope_code')->fetchAll();
+    $payload=json_encode(['schema_version'=>1,'timezone'=>'Europe/Moscow','passports'=>$passports,'rules'=>$rules],JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT|JSON_THROW_ON_ERROR)."\n";
+    $url='https://api.github.com/repos/mrShmagen/Audit/contents/memory/stores.json';
+    $request=function(string $method, ?array $body=null) use($url,$token): array {
+        $opts=['method'=>$method,'header'=>"User-Agent: PivlandAudit\r\nAccept: application/vnd.github+json\r\nAuthorization: Bearer ".$token."\r\nContent-Type: application/json\r\n",'timeout'=>30,'ignore_errors'=>true,'follow_location'=>0];
+        if($body!==null) $opts['content']=json_encode($body,JSON_THROW_ON_ERROR);
+        $raw=@file_get_contents($url,false,stream_context_create(['http'=>$opts]));
+        preg_match('~^HTTP/\S+ (\d{3})~',$http_response_header[0]??'',$m);
+        return [(int)($m[1]??0),$raw===false?[]:(json_decode($raw,true)??[])];
+    };
+    [$status,$old]=$request('GET');
+    if($status===200 && base64_decode($old['content']??'')===$payload){echo "Memory unchanged\n";return;}
+    if(!in_array($status,[200,404],true)) throw new RuntimeException('Memory GET HTTP '.$status);
+    $body=['message'=>'Sync store audit memory','content'=>base64_encode($payload)];
+    if($status===200) $body['sha']=$old['sha'];
+    [$status]=$request('PUT',$body);
+    if(!in_array($status,[200,201],true)) throw new RuntimeException('Memory PUT HTTP '.$status);
+    echo "Memory synced\n";
+}
+
 try {
     $dirs=github_json('reports');
     $insert=$pdo->prepare('INSERT INTO audit_reports (report_key,store_code,audit_date,score,photos_reviewed,payload) VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE report_key=report_key');
@@ -36,3 +72,5 @@ try {
     }
     echo "Imported: $count\n";
 } catch(Throwable $e) { fwrite(STDERR,"Audit import failed: ".$e->getMessage()."\n"); exit(1); }
+
+try { sync_audit_memory($pdo,$stores,$config); } catch(Throwable $e) { fwrite(STDERR,"Memory sync failed: ".$e->getMessage()."\n"); exit(1); }
