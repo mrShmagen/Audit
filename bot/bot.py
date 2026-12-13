@@ -56,10 +56,52 @@ async def upload(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as exc:
         logging.error("Upload failed chat=%s message=%s type=%s",chat,msg.message_id,type(exc).__name__)
 
+# Test-only outbox. Claim before sending to prevent automatic duplicate delivery.
+async def deliver_test(app):
+    chat, thread = -1005907638966, 9
+    if chat not in ALLOWED or MAP.get(chat) != "TEST" or THREADS.get(chat) != thread:
+        return
+    url = "https://api.github.com/repos/mrShmagen/Audit/contents/outbox/test.json"
+    headers = {"Authorization":"Bearer "+os.environ["GITHUB_TOKEN"],"Accept":"application/vnd.github+json"}
+    while True:
+        try:
+            async with httpx.AsyncClient(timeout=30, headers=headers) as client:
+                response = await client.get(url)
+                if response.status_code != 404:
+                    response.raise_for_status()
+                    blob = response.json()
+                    job = json.loads(base64.b64decode(blob["content"]))
+                    if job.get("status") == "pending" and job.get("store_code") == "TEST":
+                        message = job.get("text")
+                        if not isinstance(message, str) or not 1 <= len(message) <= 3500:
+                            raise ValueError("Invalid outbox text")
+                        async def save(status, sha):
+                            job["status"] = status
+                            result = await client.put(url, json={"message":"Test delivery "+status,"sha":sha,"content":base64.b64encode(json.dumps(job,ensure_ascii=False).encode()).decode()})
+                            result.raise_for_status()
+                            return result.json()["content"]["sha"]
+                        sha = await save("sending", blob["sha"])
+                        sent = await app.bot.send_message(chat_id=chat,message_thread_id=thread,text="🧪 ТЕСТ Pivland Audit\n"+message)
+                        job["telegram_message_id"] = sent.message_id
+                        await save("sent", sha)
+                        logging.info("Test delivery sent message=%s", sent.message_id)
+        except Exception as exc:
+            logging.error("Test outbox error type=%s", type(exc).__name__)
+        await asyncio.sleep(60)
+
+async def start_outbox(app):
+    app.bot_data["outbox_task"] = asyncio.create_task(deliver_test(app))
+
+async def stop_outbox(app):
+    task = app.bot_data.get("outbox_task")
+    if task:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
 def main():
     if not ALLOWED or not MAP or set(MAP) != set(THREADS) or any(v <= 1 for v in THREADS.values()) or any(k not in ALLOWED or v not in STORES for k,v in MAP.items()):
         raise RuntimeError("Настройте разрешенные чаты и магазины")
-    app = Application.builder().token(os.environ["TELEGRAM_BOT_TOKEN"]).build()
+    app = Application.builder().token(os.environ["TELEGRAM_BOT_TOKEN"]).post_init(start_outbox).post_stop(stop_outbox).build()
     app.add_handler(MessageHandler(filters.PHOTO | filters.Document.MimeType("image/jpeg"),upload))
     app.run_polling(allowed_updates=["message"], drop_pending_updates=os.getenv("DROP_PENDING_UPDATES") == "1")
 
