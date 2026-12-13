@@ -20,13 +20,13 @@ if PHOTO_REPO not in {"mrShmagen/AuditPhotos", "mrShmagen/Audit"}:
 def allowed_topic(update):
     msg = update.effective_message
     chat = update.effective_chat.id
-    return chat in ALLOWED and msg.is_topic_message and msg.message_thread_id == THREADS.get(chat)
+    return chat in ALLOWED and msg.is_topic_message and (msg.message_thread_id == THREADS.get(chat) or (chat == -1005907638966 and MAP.get(chat) == 'TEST' and msg.message_thread_id == 22))
 
 async def upload(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat = update.effective_chat.id
     if not allowed_topic(update): return
     msg = update.effective_message
-    store = MAP.get(chat)
+    store = '00P5' if chat == -1005907638966 and MAP.get(chat) == 'TEST' and msg.message_thread_id == 22 else MAP.get(chat)
     if store not in STORES:
         logging.warning("Unmapped chat=%s", chat)
         return
@@ -71,7 +71,7 @@ async def deliver_test(app):
                     response.raise_for_status()
                     blob = response.json()
                     job = json.loads(base64.b64decode(blob["content"]))
-                    if job.get("status") == "pending" and job.get("store_code") == "TEST":
+                    if job.get("status") == "pending" and job.get("store_code") in {"TEST", "00P5"}:
                         message = job.get("text")
                         if not isinstance(message, str) or not 1 <= len(message) <= 3500:
                             raise ValueError("Invalid outbox text")
@@ -81,7 +81,7 @@ async def deliver_test(app):
                             result.raise_for_status()
                             return result.json()["content"]["sha"]
                         sha = await save("sending", blob["sha"])
-                        sent = await app.bot.send_message(chat_id=chat,message_thread_id=thread,text="🧪 ТЕСТ Pivland Audit\n"+message)
+                        sent = await app.bot.send_message(chat_id=chat,message_thread_id=22 if job['store_code'] == '00P5' else thread,text="🧪 ТЕСТ Pivland Audit\n"+message)
                         job["telegram_message_id"] = sent.message_id
                         await save("sent", sha)
                         logging.info("Test delivery sent message=%s", sent.message_id)
