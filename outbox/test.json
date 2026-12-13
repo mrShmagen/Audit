@@ -1,1 +1,1 @@
-{"store_code": "TEST", "status": "sending", "text": "Проверка автоматической доставки. Если это сообщение появилось без ручного запуска send_test.py, очередь GitHub работает."}
+{"store_code": "TEST", "status": "sent", "text": "Проверка автоматической доставки. Если это сообщение появилось без ручного запуска send_test.py, очередь GitHub работает.", "telegram_message_id": 20}
